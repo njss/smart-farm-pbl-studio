@@ -21,9 +21,17 @@ Each phase page has the goal, activities, links to the other workshop apps, and 
 
 The self-assessment follows the four dimensions of the UNESCO *AI competency framework for students* (2024): human-centred mindset, ethics of AI, AI techniques and applications, and AI system design.
 
+## Participant registration
+
+The Launch page has a short registration form (name, email, job position, university, consent). Entries go to `/api/register` and are stored server-side in a **private Vercel Blob store** (one JSON file per person under `registrations/`), never only in the browser.
+
+The organiser opens **`/admin.html`**, enters the admin passcode, sees the list and downloads it as **CSV** (Excel-ready, EAT times). Single entries can be deleted there.
+
+Vercel env vars: `ADMIN_PASSCODE` (sensitive), plus `BLOB_READ_WRITE_TOKEN` / `BLOB_STORE_ID`, which Vercel adds when a private Blob store is connected to the project.
+
 ## Run and deploy
 
-Static site, no build step:
+Static site plus two small serverless functions in `api/`, no build step. Locally (form posting needs Vercel):
 
 ```bash
 python -m http.server 8000
