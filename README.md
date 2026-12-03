@@ -17,7 +17,7 @@ A one-day **project-based learning** path built on **design thinking**, where st
 | 7 | 🧪 Test | 15:30, 45 min | feedback grid and one improvement |
 | 8 | 🎤 Pitch & reflect | 16:15, 45 min | 3-minute pitch, AI competency self-assessment |
 
-Each phase page has the goal, activities, links to the other workshop apps, and a **team canvas** that saves automatically in the browser. Teams can download a **Markdown report**, save and load a **.json team file**, or **print to PDF**. The **facilitator view** shows the agenda, a phase timer, and team progress.
+Each phase page has the goal, activities, links to the other workshop apps, and a **team canvas** that saves automatically and is **shared across devices**: teams and canvases live in a Postgres database (Neon, `DATABASE_URL`) behind `/api/teams`, every field is saved a moment after typing stops, and each device pulls changes every 8 seconds. If the network drops, work stays in the browser and is sent when it is back. Teams can download a **Markdown report**, save and load a **.json team file**, or **print to PDF**. The **facilitator view** shows the agenda, a phase timer, and team progress.
 
 The self-assessment follows the four dimensions of the UNESCO *AI competency framework for students* (2024): human-centred mindset, ethics of AI, AI techniques and applications, and AI system design.
 

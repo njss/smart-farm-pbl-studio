@@ -20,7 +20,90 @@
   const save = () => localStorage.setItem(KEY, JSON.stringify(store));
   const data = () => (store.teams[store.current] ||= {});
   const val = (phase, field) => (data()[phase] || {})[field];
-  const setVal = (phase, field, v) => { (data()[phase] ||= {})[field] = v; save(); };
+  const setVal = (phase, field, v) => { (data()[phase] ||= {})[field] = v; save(); queue(store.current, phase, field); };
+
+  // ---------- shared sync (all devices see the same teams) ----------
+  // Every canvas field is saved to /api/teams (Postgres) a moment after typing stops, and each device
+  // pulls changes every few seconds. If the server is unreachable, work stays in this browser and is sent later.
+  const API = "/api/teams";
+  let shared = false, since = null, firstPull = true, pushTimer = null, dirtyRender = false;
+  const pending = new Map();
+  const ck = (t, p, f) => JSON.stringify([t, p, f]);
+  const hasContent = (v) => v != null && (Array.isArray(v) ? v.some((x) => (Array.isArray(x) ? x.some(Boolean) : x && (x.text ?? x))) : typeof v === "object" ? Object.keys(v).length > 0 : String(v).trim() !== "");
+  const post = (body) => fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+  function setStatus(st) {
+    const h = $("#syncHint");
+    if (!h) return;
+    h.textContent = { shared: "✓ Saved and shared with all devices.", saving: "Saving…", offline: "Offline: saved on this device, will share when back online.", local: "Work is saved automatically in this browser." }[st];
+  }
+  function queue(t, p, f) {
+    pending.set(ck(t, p, f), [t, p, f]);
+    if (shared) setStatus("saving");
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(flush, 700);
+  }
+  async function flush() {
+    if (!shared) return;
+    const items = [...pending.values()];
+    pending.clear();
+    let failed = false;
+    for (const [t, p, f] of items) {
+      try { await post({ action: "set", team: t, phase: p, field: f, value: ((store.teams[t] || {})[p] || {})[f] ?? null }); }
+      catch { failed = true; if (!pending.has(ck(t, p, f))) pending.set(ck(t, p, f), [t, p, f]); }
+    }
+    if (failed) { setStatus("offline"); clearTimeout(pushTimer); pushTimer = setTimeout(flush, 5000); }
+    else if (!pending.size) setStatus("shared");
+  }
+  const isEditing = () => { const a = document.activeElement; return a && a !== document.body && $("#main").contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); };
+  function softRender() {
+    const a = document.activeElement;
+    const k = isEditing() && a.dataset.k;
+    if (isEditing() && !k) { dirtyRender = true; renderTeams(); renderNav(); return; } // e.g. registration form
+    const sel = k && "selectionStart" in a ? [a.selectionStart, a.selectionEnd] : null;
+    render(true);
+    if (k) {
+      const b = document.querySelector(`[data-k="${CSS.escape(k)}"]`);
+      if (b) { b.focus({ preventScroll: true }); if (sel) try { b.setSelectionRange(...sel); } catch {} }
+    }
+  }
+  const focusedField = () => { const a = document.activeElement; return isEditing() && a.dataset.k ? a.dataset.k.split("|").slice(0, 2) : null; };
+  document.addEventListener("focusout", () => setTimeout(() => { if (dirtyRender && !isEditing()) { dirtyRender = false; render(true); } }, 300));
+  async function pull() {
+    let d;
+    try {
+      const r = await fetch(API + (since ? "?since=" + encodeURIComponent(since) : ""), { cache: "no-store" });
+      if (r.status === 503 || r.status === 404) { shared = false; setStatus("local"); return; }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      d = await r.json();
+    } catch { if (shared) setStatus("offline"); return; }
+    shared = true;
+    let changed = false;
+    for (const t of d.teams) if (!store.teams[t]) { store.teams[t] = {}; changed = true; }
+    for (const c of d.cells) {
+      if (pending.has(ck(c.team, c.phase, c.field))) continue; // our newer edit is still on its way
+      const ff = focusedField();
+      if (ff && c.team === store.current && ff[0] === c.phase && ff[1] === c.field) continue; // being typed here right now
+      const ph = ((store.teams[c.team] ||= {})[c.phase] ||= {});
+      if (JSON.stringify(ph[c.field]) !== JSON.stringify(c.value)) { ph[c.field] = c.value; changed = true; }
+    }
+    if (firstPull) {
+      firstPull = false;
+      // send up anything that so far only lived in this browser
+      const sTeams = new Set(d.teams), sCells = new Set(d.cells.map((c) => ck(c.team, c.phase, c.field)));
+      for (const [t, td] of Object.entries(store.teams)) {
+        if (!sTeams.has(t)) post({ action: "create", team: t }).catch(() => {});
+        for (const [p, pd] of Object.entries(td || {})) for (const f of Object.keys(pd || {}))
+          if (!sCells.has(ck(t, p, f)) && hasContent(pd[f])) queue(t, p, f);
+      }
+    }
+    since = d.now;
+    save();
+    if (changed) softRender();
+    setStatus(pending.size ? "saving" : "shared");
+  }
+  setInterval(() => { if (document.visibilityState === "visible") pull(); }, 8000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(); });
 
   let view = location.hash.slice(1) || S.phases[0].id;
 
@@ -35,9 +118,12 @@
   $("#newTeam").addEventListener("click", () => {
     const name = prompt("Team name?", `Team ${Object.keys(store.teams).length + 1}`);
     if (!name) return;
-    store.teams[name] ||= {};
-    store.current = name;
+    const n = name.replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!n) return;
+    store.teams[n] ||= {};
+    store.current = n;
     save(); renderTeams(); render();
+    if (shared) post({ action: "create", team: n }).then(() => setStatus("shared")).catch(() => setStatus("offline"));
   });
   $("#facBtn").addEventListener("click", () => go(view === "facilitator" ? S.phases[0].id : "facilitator"));
 
@@ -69,13 +155,13 @@
     const wrap = el("div", { class: "field" }, el("label", { class: "fl" }, f.label));
     const v = val(phase.id, f.id);
     if (f.type === "text") {
-      wrap.append(el("input", { value: v || "", placeholder: f.placeholder || "", oninput: (e) => setVal(phase.id, f.id, e.target.value) }));
+      wrap.append(el("input", { "data-k": `${phase.id}|${f.id}`, value: v || "", placeholder: f.placeholder || "", oninput: (e) => setVal(phase.id, f.id, e.target.value) }));
     } else if (f.type === "textarea") {
-      const ta = el("textarea", { rows: f.rows || 4, placeholder: f.placeholder || "", oninput: (e) => setVal(phase.id, f.id, e.target.value) });
+      const ta = el("textarea", { "data-k": `${phase.id}|${f.id}`, rows: f.rows || 4, placeholder: f.placeholder || "", oninput: (e) => setVal(phase.id, f.id, e.target.value) });
       ta.value = v || "";
       wrap.append(ta);
     } else if (f.type === "list") {
-      const ta = el("textarea", { rows: 4, placeholder: "One item per line", oninput: (e) => setVal(phase.id, f.id, e.target.value.split("\n")) });
+      const ta = el("textarea", { "data-k": `${phase.id}|${f.id}`, rows: 4, placeholder: "One item per line", oninput: (e) => setVal(phase.id, f.id, e.target.value.split("\n")) });
       ta.value = (v || []).join("\n");
       wrap.append(ta);
     } else if (f.type === "table") {
@@ -86,7 +172,7 @@
         tb.innerHTML = "";
         rows.forEach((r, ri) => tb.append(el("tr", {}, r.map((cell, ci) => {
           const fixed = f.fixed && ci === 0 && ri < (f.rows || []).length;
-          const ta = el("textarea", { rows: 2, ...(fixed ? { readonly: "", class: "fixed" } : {}),
+          const ta = el("textarea", { "data-k": `${phase.id}|${f.id}|${ri}|${ci}`, rows: 2, ...(fixed ? { readonly: "", class: "fixed" } : {}),
             oninput: (e) => { rows[ri][ci] = e.target.value; setVal(phase.id, f.id, rows); } });
           ta.value = cell;
           return el("td", {}, ta);
@@ -106,7 +192,7 @@
           el("span", { class: "it" }, it.text),
           el("button", { type: "button", class: "x", "aria-label": "remove", onclick: () => { items.splice(i, 1); setVal(phase.id, f.id, items); draw(); } }, "×"))));
       };
-      const input = el("input", { placeholder: "Add an idea and press Enter" });
+      const input = el("input", { "data-k": `${phase.id}|${f.id}|new`, placeholder: "Add an idea and press Enter" });
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && input.value.trim()) { items.push({ text: input.value.trim(), votes: 0 }); input.value = ""; setVal(phase.id, f.id, items); draw(); }
       });
@@ -147,12 +233,18 @@
   // ---------- participant registration (launch page) ----------
   // Sent to /api/register and kept server-side; only the organiser can read it (admin.html + passcode).
   const REG = "pbl-registered";
+  let regNode = null;
   function registerCard() {
+    if (regNode && regNode.isConnected === false && !localStorage.getItem(REG)) return regNode;
+    regNode = buildRegisterCard();
+    return regNode;
+  }
+  function buildRegisterCard() {
     const done = localStorage.getItem(REG);
     const card = el("div", { class: "card reg", id: "register" });
     if (done) {
       card.append(el("p", { class: "regdone" }, `✅ Thank you, ${done}. You are registered for the workshop.`),
-        el("button", { type: "button", class: "ghost small", onclick: () => { localStorage.removeItem(REG); card.replaceWith(registerCard()); } },
+        el("button", { type: "button", class: "ghost small", onclick: () => { localStorage.removeItem(REG); regNode = null; card.replaceWith(registerCard()); } },
           "Register another person on this device"));
       return card;
     }
@@ -184,6 +276,7 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error || "Could not register. Please try again.");
         localStorage.setItem(REG, body.name);
+        regNode = null;
         card.replaceWith(registerCard());
       } catch (err) { msg.textContent = err.message; btn.disabled = false; }
     });
@@ -214,9 +307,9 @@
         el("button", { type: "button", class: "ghost small", onclick: () => { clearInterval(timer); $("#tclock").textContent = "--:--"; $("#tlabel").textContent = "No timer running"; } }, "Stop")),
       el("div", { class: "card" }, el("h3", {}, "Agenda"), el("table", { class: "agenda" },
         el("thead", {}, el("tr", {}, ["Time", "Length", "Phase", "Deliverable", ""].map((h) => el("th", {}, h)))), el("tbody", {}, rows))),
-      el("div", { class: "card" }, el("h3", {}, "Team progress (this device)"), el("table", { class: "agenda" },
+      el("div", { class: "card" }, el("h3", {}, "Team progress (all devices)"), el("table", { class: "agenda" },
         el("thead", {}, el("tr", {}, el("th", {}, "Team"), S.phases.map((p) => el("th", { title: p.name }, p.icon)))), el("tbody", {}, teams)),
-        el("p", { class: "hint" }, "Teams on other laptops can send you their .json file to load here.")));
+        el("p", { class: "hint" }, "Teams and canvases are shared: every laptop and phone sees the same teams.")));
   }
 
   function startTimer(min, name) {
@@ -235,7 +328,7 @@
     timer = setInterval(tick, 1000);
   }
 
-  function render() {
+  function render(keepScroll) {
     renderTeams();
     renderNav();
     const main = $("#main");
@@ -243,7 +336,7 @@
     const p = S.phases.find((x) => x.id === view);
     main.append(view === "facilitator" || !p ? renderFacilitator() : renderPhase(p));
     $("#facBtn").textContent = view === "facilitator" ? "Back to phases" : "Facilitator view";
-    window.scrollTo(0, 0);
+    if (!keepScroll) window.scrollTo(0, 0);
   }
   function go(id) { location.hash = id; }
   addEventListener("hashchange", () => { view = location.hash.slice(1) || S.phases[0].id; render(); });
@@ -281,13 +374,16 @@
     if (!f) return;
     try {
       const obj = JSON.parse(await f.text());
-      store.teams[obj.team || f.name] = obj.data || {};
-      store.current = obj.team || f.name;
+      const t = obj.team || f.name;
+      store.teams[t] = obj.data || {};
+      store.current = t;
       save(); render();
+      for (const [p, pd] of Object.entries(store.teams[t])) for (const k of Object.keys(pd || {})) queue(t, p, k);
     } catch { alert("This file is not a team file from the studio."); }
     e.target.value = "";
   });
   $("#printBtn").addEventListener("click", () => print());
 
   render();
+  pull();
 })();
