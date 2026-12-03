@@ -26,8 +26,9 @@
   // Every canvas field is saved to /api/teams (Postgres) a moment after typing stops, and each device
   // pulls changes every few seconds. If the server is unreachable, work stays in this browser and is sent later.
   const API = "/api/teams";
-  let shared = false, since = null, firstPull = true, pushTimer = null, dirtyRender = false;
+  let shared = false, since = null, firstPull = true, firstPullJustDone = false, pushTimer = null, dirtyRender = false;
   const pending = new Map();
+  const unsynced = new Set(); // teams made here that the server has not confirmed yet
   const ck = (t, p, f) => JSON.stringify([t, p, f]);
   const hasContent = (v) => v != null && (Array.isArray(v) ? v.some((x) => (Array.isArray(x) ? x.some(Boolean) : x && (x.text ?? x))) : typeof v === "object" ? Object.keys(v).length > 0 : String(v).trim() !== "");
   const post = (body) => fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -88,15 +89,25 @@
       if (JSON.stringify(ph[c.field]) !== JSON.stringify(c.value)) { ph[c.field] = c.value; changed = true; }
     }
     if (firstPull) {
-      firstPull = false;
+      firstPull = false; firstPullJustDone = true;
       // send up anything that so far only lived in this browser
       const sTeams = new Set(d.teams), sCells = new Set(d.cells.map((c) => ck(c.team, c.phase, c.field)));
       for (const [t, td] of Object.entries(store.teams)) {
-        if (!sTeams.has(t)) post({ action: "create", team: t }).catch(() => {});
+        if (!sTeams.has(t)) { unsynced.add(t); post({ action: "create", team: t }).then(() => unsynced.delete(t)).catch(() => {}); }
         for (const [p, pd] of Object.entries(td || {})) for (const f of Object.keys(pd || {}))
           if (!sCells.has(ck(t, p, f)) && hasContent(pd[f])) queue(t, p, f);
       }
     }
+    if (Array.isArray(d.all) && !firstPullJustDone) {
+      // a facilitator deleted a team: drop it here too (unless it was just made here and is still uploading)
+      const all = new Set(d.all);
+      for (const t of Object.keys(store.teams)) {
+        if (all.has(t) || unsynced.has(t) || [...pending.values()].some(([pt]) => pt === t)) continue;
+        delete store.teams[t]; changed = true;
+      }
+      if (!store.teams[store.current]) store.current = Object.keys(store.teams)[0] || ((store.teams["Team 1"] = {}), "Team 1");
+    }
+    firstPullJustDone = false;
     since = d.now;
     save();
     if (changed) softRender();
@@ -123,7 +134,8 @@
     store.teams[n] ||= {};
     store.current = n;
     save(); renderTeams(); render();
-    if (shared) post({ action: "create", team: n }).then(() => setStatus("shared")).catch(() => setStatus("offline"));
+    unsynced.add(n);
+    if (shared) post({ action: "create", team: n }).then(() => { unsynced.delete(n); setStatus("shared"); }).catch(() => setStatus("offline"));
   });
   $("#facBtn").addEventListener("click", () => go(view === "facilitator" ? S.phases[0].id : "facilitator"));
 
@@ -300,7 +312,8 @@
     });
     const teams = Object.entries(store.teams).map(([name, d]) => el("tr", {}, el("td", {}, name),
       S.phases.map((p) => { const keep = store.current; store.current = name; const pct = Math.round(progress(p) * 100); store.current = keep;
-        return el("td", { class: "pct", style: `--p:${pct}%` }, pct ? pct + "%" : "–"); })));
+        return el("td", { class: "pct", style: `--p:${pct}%` }, pct ? pct + "%" : "–"); }),
+      el("td", {}, el("button", { type: "button", class: "ghost small del", onclick: () => deleteTeam(name) }, "Delete"))));
     return el("section", { class: "phase" },
       el("h2", {}, "Facilitator view"),
       el("div", { id: "timer", class: "timer" }, el("span", { id: "tlabel" }, "No timer running"), el("b", { id: "tclock" }, "--:--"),
@@ -308,8 +321,31 @@
       el("div", { class: "card" }, el("h3", {}, "Agenda"), el("table", { class: "agenda" },
         el("thead", {}, el("tr", {}, ["Time", "Length", "Phase", "Deliverable", ""].map((h) => el("th", {}, h)))), el("tbody", {}, rows))),
       el("div", { class: "card" }, el("h3", {}, "Team progress (all devices)"), el("table", { class: "agenda" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Team"), S.phases.map((p) => el("th", { title: p.name }, p.icon)))), el("tbody", {}, teams)),
-        el("p", { class: "hint" }, "Teams and canvases are shared: every laptop and phone sees the same teams.")));
+        el("thead", {}, el("tr", {}, el("th", {}, "Team"), S.phases.map((p) => el("th", { title: p.name }, p.icon)), el("th", {}, ""))), el("tbody", {}, teams)),
+        el("p", { class: "hint" }, "Teams and canvases are shared: every laptop and phone sees the same teams."),
+        el("div", { class: "delbar" }, el("label", {}, "Admin passcode (needed to delete a team) ",
+          el("input", { type: "password", id: "delPass", autocomplete: "off", value: sessionStorage.getItem(PASS) || "",
+            oninput: (e) => sessionStorage.setItem(PASS, e.target.value.trim()) })),
+          el("span", { id: "delMsg", class: "hint" }))));
+  }
+
+  const PASS = "pbl-admin-pass"; // same key as admin.html, kept only for this browser tab
+  async function deleteTeam(name) {
+    const msg = $("#delMsg"), pass = sessionStorage.getItem(PASS) || "";
+    if (!pass) { msg.textContent = "Type the admin passcode first."; $("#delPass").focus(); return; }
+    if (!confirm(`Delete team "${name}" and all of its work on every device?\n\nThis cannot be undone.`)) return;
+    msg.textContent = "Deleting…";
+    try {
+      const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", "x-admin-passcode": pass }, body: JSON.stringify({ action: "delete", team: name }) });
+      if (r.status === 401) { msg.textContent = "Wrong passcode."; return; }
+      if (!r.ok) throw new Error();
+      for (const k of [...pending.keys()]) if (JSON.parse(k)[0] === name) pending.delete(k);
+      unsynced.delete(name);
+      delete store.teams[name];
+      if (store.current === name) store.current = Object.keys(store.teams)[0] || ((store.teams["Team 1"] = {}), "Team 1");
+      save(); render(true);
+      $("#delMsg").textContent = `Deleted "${name}".`;
+    } catch { msg.textContent = shared ? "Could not delete, please try again." : "Deleting needs the shared database (offline now)."; }
   }
 
   function startTimer(min, name) {

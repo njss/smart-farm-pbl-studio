@@ -84,3 +84,6 @@ table.grid textarea.fixed { background: #f7f6f1; border-color: transparent; font
 .regdone { margin: 0 0 8px; font-weight: 600; color: var(--green-d); }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 @media print { .reg { display: none; } }
+.delbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; font-size: 13px; }
+.delbar input { width: 180px; margin-left: 6px; }
+button.del { color: #b71c1c; border-color: #e57373; }
