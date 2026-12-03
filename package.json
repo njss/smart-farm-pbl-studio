@@ -1,0 +1,11 @@
+{
+  "name": "smart-farm-pbl-studio",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Smart Farm PBL Studio: static workshop path plus a small participant registration API.",
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  },
+  "engines": { "node": ">=20" }
+}

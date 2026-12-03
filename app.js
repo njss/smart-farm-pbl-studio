@@ -133,6 +133,7 @@
         el("div", {}, el("p", { class: "kicker" }, `Phase ${idx + 1} · ${p.dt}${slot ? ` · ${slot.time}, ${slot.min} min` : ""}`),
           el("h2", {}, `${p.icon} ${p.name}`), el("p", { class: "goal" }, p.goal)),
         el("div", { class: "dq" }, el("b", {}, "Driving question"), el("p", {}, S.drivingQuestion))),
+      p.id === "launch" ? registerCard() : "",
       el("div", { class: "cols" },
         el("div", { class: "card" }, el("h3", {}, "Activities"), el("ol", {}, p.activities.map((a) => el("li", {}, a))),
           links.length ? el("div", { class: "links" }, links) : "",
@@ -141,6 +142,53 @@
       el("div", { class: "pager no-print" },
         idx > 0 ? el("a", { href: "#" + S.phases[idx - 1].id }, "← " + S.phases[idx - 1].name) : el("span"),
         idx < S.phases.length - 1 ? el("a", { href: "#" + S.phases[idx + 1].id }, S.phases[idx + 1].name + " →") : el("span")));
+  }
+
+  // ---------- participant registration (launch page) ----------
+  // Sent to /api/register and kept server-side; only the organiser can read it (admin.html + passcode).
+  const REG = "pbl-registered";
+  function registerCard() {
+    const done = localStorage.getItem(REG);
+    const card = el("div", { class: "card reg", id: "register" });
+    if (done) {
+      card.append(el("p", { class: "regdone" }, `✅ Thank you, ${done}. You are registered for the workshop.`),
+        el("button", { type: "button", class: "ghost small", onclick: () => { localStorage.removeItem(REG); card.replaceWith(registerCard()); } },
+          "Register another person on this device"));
+      return card;
+    }
+    const inp = (name, label, attrs = {}) => el("label", { class: "regf" }, el("span", {}, label),
+      el("input", { name, required: "", maxlength: "160", ...attrs }));
+    const msg = el("p", { class: "regmsg", role: "status" });
+    const form = el("form", { class: "regform", novalidate: "" },
+      inp("name", "Full name", { autocomplete: "name" }),
+      inp("email", "Email", { type: "email", autocomplete: "email", inputmode: "email" }),
+      inp("position", "Job position", { autocomplete: "organization-title", placeholder: "e.g. Lecturer, Student, Teacher" }),
+      inp("university", "University or institution", { autocomplete: "organization" }),
+      el("input", { name: "website", tabindex: "-1", autocomplete: "off", class: "hp", "aria-hidden": "true" }),
+      el("label", { class: "consent" }, el("input", { type: "checkbox", name: "consent", required: "" }),
+        el("span", {}, "I agree that the workshop organisers keep my name, email, job position and university to follow up on this workshop (sending materials, certificates and next steps). It is only seen by the organisers and not shared with others. You can ask to have it deleted at any time.")),
+      el("button", { type: "submit" }, "Register"), msg);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const body = Object.fromEntries(["name", "email", "position", "university", "website"].map((k) => [k, String(f.get(k) || "").trim()]));
+      body.consent = f.get("consent") === "on";
+      body.team = store.current;
+      if (!body.name || !body.email || !body.position || !body.university) { msg.textContent = "Please fill in all four fields."; return; }
+      if (!body.consent) { msg.textContent = "Please tick the consent box."; return; }
+      const btn = form.querySelector("button[type=submit]");
+      btn.disabled = true; msg.textContent = "Sending…";
+      try {
+        const r = await fetch("/api/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "Could not register. Please try again.");
+        localStorage.setItem(REG, body.name);
+        card.replaceWith(registerCard());
+      } catch (err) { msg.textContent = err.message; btn.disabled = false; }
+    });
+    card.append(el("h3", {}, "📝 Register for the workshop"),
+      el("p", { class: "hint" }, "One minute, once per person. Jisajili: jina, barua pepe, kazi na chuo."), form);
+    return card;
   }
 
   let timer = null;

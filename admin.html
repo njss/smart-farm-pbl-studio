@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Participants · Smart Farm PBL Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 18px; }
+    .login { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .login input { width: 220px; }
+    table.list { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.list th, table.list td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    table.list th { font-size: 12px; color: var(--muted); }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .err { color: #b71c1c; font-weight: 600; }
+    .scroll { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header class="top"><div class="brand"><span aria-hidden="true">🌾</span>
+    <div><h1>Workshop participants</h1><p class="sub">Smart Farm PBL Studio · facilitator only</p></div></div>
+    <div class="actions"><a class="ghost btnlike" href="/" style="text-decoration:none">← Studio</a></div>
+  </header>
+  <main class="wrap">
+    <div class="card" id="loginCard">
+      <h3>Enter the admin passcode</h3>
+      <form class="login" id="login">
+        <input id="pass" type="password" autocomplete="current-password" placeholder="Admin passcode" required>
+        <button type="submit">Open list</button>
+        <span id="loginMsg" class="err"></span>
+      </form>
+    </div>
+    <div class="card" id="listCard" hidden>
+      <div class="bar">
+        <b id="count"></b>
+        <button id="csv" type="button">Download CSV</button>
+        <button id="refresh" type="button" class="ghost">Refresh</button>
+        <button id="logout" type="button" class="ghost">Lock</button>
+        <span id="msg" class="hint"></span>
+      </div>
+      <div class="scroll"><table class="list"><thead><tr>
+        <th>#</th><th>Submitted (EAT)</th><th>Name</th><th>Email</th><th>Job position</th><th>University</th><th>Team</th><th></th>
+      </tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </main>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const K = 'pbl-admin-pass';
+  let entries = [];
+  const fmt = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam', dateStyle: 'medium', timeStyle: 'short' });
+  const call = (method, body) => fetch('/api/admin', { method, headers: { 'x-admin-passcode': sessionStorage.getItem(K) || '', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
+    .then(async (r) => ({ status: r.status, data: await r.json().catch(() => ({})) }));
+
+  async function load() {
+    $('#msg').textContent = 'Loading…';
+    const { status, data } = await call('GET');
+    if (status === 401) { sessionStorage.removeItem(K); show(false); $('#loginMsg').textContent = 'Wrong passcode.'; return; }
+    if (status !== 200) { $('#msg').textContent = data.error || 'Error ' + status; return; }
+    entries = data.entries || [];
+    show(true); draw();
+    $('#msg').textContent = 'Updated ' + new Date().toLocaleTimeString();
+  }
+  function show(on) { $('#loginCard').hidden = on; $('#listCard').hidden = !on; }
+  function draw() {
+    $('#count').textContent = entries.length + (entries.length === 1 ? ' participant' : ' participants');
+    const tb = $('#rows'); tb.innerHTML = '';
+    entries.forEach((e, i) => {
+      const tr = document.createElement('tr');
+      [i + 1, fmt(e.submittedAt), e.name, e.email, e.position, e.university, e.team || ''].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+      const td = document.createElement('td'); const b = document.createElement('button');
+      b.className = 'ghost small'; b.textContent = 'Delete'; b.type = 'button';
+      b.onclick = async () => { if (!confirm('Delete ' + e.name + '?')) return; const r = await call('POST', { delete: e.id }); if (r.status === 200) load(); else alert(r.data.error || 'Error'); };
+      td.append(b); tr.append(td); tb.append(tr);
+    });
+  }
+  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  $('#csv').onclick = () => {
+    const head = ['Submitted (EAT)', 'Submitted (UTC ISO)', 'Name', 'Email', 'Job position', 'University', 'Team', 'Consent'];
+    const lines = [head.map(cell).join(',')].concat(entries.map((e) => [fmt(e.submittedAt), e.submittedAt, e.name, e.email, e.position, e.university, e.team || '', e.consent ? 'yes' : 'no'].map(cell).join(',')));
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'workshop-participants-' + stamp + '.csv';
+    document.body.append(a); a.click(); a.remove();
+  };
+  $('#refresh').onclick = load;
+  $('#logout').onclick = () => { sessionStorage.removeItem(K); entries = []; $('#rows').innerHTML = ''; show(false); };
+  $('#login').onsubmit = (ev) => { ev.preventDefault(); $('#loginMsg').textContent = ''; sessionStorage.setItem(K, $('#pass').value.trim()); $('#pass').value = ''; load(); };
+  if (sessionStorage.getItem(K)) load();
+})();
+</script>
+</body>
+</html>
