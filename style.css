@@ -76,7 +76,7 @@ table.grid textarea.fixed { background: #f7f6f1; border-color: transparent; font
 .regform { display: flex; flex-direction: column; gap: 10px; position: relative; }
 .regrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; }
 .regf { display: flex; flex-direction: column; gap: 3px; font-size: 14px; font-weight: 600; }
-.regf input { width: 100%; font-size: 16px; padding: 9px 10px; }
+.regf input, .regf select { width: 100%; font-size: 16px; padding: 9px 10px; }
 .consent { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); }
 .consent input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .regform button[type=submit] { align-self: flex-start; padding: 10px 22px; }

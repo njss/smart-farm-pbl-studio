@@ -246,8 +246,16 @@
   // Sent to /api/register and kept server-side; only the organiser can read it (admin.html + passcode).
   const REG = "pbl-registered";
   let regNode = null;
+  function fillTeamSelect(sel) {
+    if (!sel) return;
+    const keep = sel.value;
+    sel.innerHTML = "";
+    sel.append(el("option", { value: "" }, "Not decided yet"));
+    Object.keys(store.teams).forEach((t) => sel.append(el("option", { value: t }, t)));
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+  }
   function registerCard() {
-    if (regNode && regNode.isConnected === false && !localStorage.getItem(REG)) return regNode;
+    if (regNode && regNode.isConnected === false && !localStorage.getItem(REG)) { fillTeamSelect(regNode.querySelector("select[name=team]")); return regNode; }
     regNode = buildRegisterCard();
     return regNode;
   }
@@ -268,7 +276,8 @@
         inp("name", "Full name", { autocomplete: "name" }),
         inp("email", "Email", { type: "email", autocomplete: "email", inputmode: "email" }),
         inp("position", "Job position", { autocomplete: "organization-title", placeholder: "e.g. Lecturer, Student, Teacher" }),
-        inp("university", "University or institution", { autocomplete: "organization" })),
+        inp("university", "University or institution", { autocomplete: "organization" }),
+        el("label", { class: "regf" }, el("span", {}, "Your team"), (() => { const s = el("select", { name: "team" }); fillTeamSelect(s); return s; })())),
       el("input", { name: "website", tabindex: "-1", autocomplete: "off", class: "hp", "aria-hidden": "true" }),
       el("label", { class: "consent" }, el("input", { type: "checkbox", name: "consent", required: "" }),
         el("span", {}, "I agree that the workshop organisers keep my name, email, job position and university to follow up on this workshop (sending materials, certificates and next steps). It is only seen by the organisers and not shared with others. You can ask to have it deleted at any time.")),
@@ -278,7 +287,7 @@
       const f = new FormData(form);
       const body = Object.fromEntries(["name", "email", "position", "university", "website"].map((k) => [k, String(f.get(k) || "").trim()]));
       body.consent = f.get("consent") === "on";
-      body.team = store.current;
+      body.team = String(f.get("team") || "");
       if (!body.name || !body.email || !body.position || !body.university) { msg.textContent = "Please fill in all four fields."; return; }
       if (!body.consent) { msg.textContent = "Please tick the consent box."; return; }
       const btn = form.querySelector("button[type=submit]");

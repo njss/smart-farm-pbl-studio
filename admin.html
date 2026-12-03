@@ -49,7 +49,7 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const K = 'pbl-admin-pass';
-  let entries = [];
+  let entries = [], teamNames = [];
   const fmt = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam', dateStyle: 'medium', timeStyle: 'short' });
   const call = (method, body) => fetch('/api/admin', { method, headers: { 'x-admin-passcode': sessionStorage.getItem(K) || '', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
     .then(async (r) => ({ status: r.status, data: await r.json().catch(() => ({})) }));
@@ -60,6 +60,7 @@
     if (status === 401) { sessionStorage.removeItem(K); show(false); $('#loginMsg').textContent = 'Wrong passcode.'; return; }
     if (status !== 200) { $('#msg').textContent = data.error || 'Error ' + status; return; }
     entries = data.entries || [];
+    try { const t = await fetch('/api/teams', { cache: 'no-store' }).then((r) => r.json()); teamNames = t.all || []; } catch { teamNames = []; }
     show(true); draw();
     $('#msg').textContent = 'Updated ' + new Date().toLocaleTimeString();
   }
@@ -69,7 +70,19 @@
     const tb = $('#rows'); tb.innerHTML = '';
     entries.forEach((e, i) => {
       const tr = document.createElement('tr');
-      [i + 1, fmt(e.submittedAt), e.name, e.email, e.position, e.university, e.team || ''].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+      [i + 1, fmt(e.submittedAt), e.name, e.email, e.position, e.university].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+      const tt = document.createElement('td'), sel = document.createElement('select');
+      const names = ['', ...new Set([...teamNames, ...(e.team ? [e.team] : [])])];
+      names.forEach((n) => { const o = document.createElement('option'); o.value = n; o.textContent = n || 'Not decided yet'; sel.append(o); });
+      sel.value = e.team || '';
+      sel.onchange = async () => {
+        sel.disabled = true;
+        const r = await call('POST', { setTeam: e.id, team: sel.value });
+        sel.disabled = false;
+        if (r.status === 200) { e.team = r.data.team; $('#msg').textContent = e.name + ' moved to ' + (e.team || 'no team'); }
+        else { sel.value = e.team || ''; alert(r.data.error || 'Error'); }
+      };
+      tt.append(sel); tr.append(tt);
       const td = document.createElement('td'); const b = document.createElement('button');
       b.className = 'ghost small'; b.textContent = 'Delete'; b.type = 'button';
       b.onclick = async () => { if (!confirm('Delete ' + e.name + '?')) return; const r = await call('POST', { delete: e.id }); if (r.status === 200) load(); else alert(r.data.error || 'Error'); };
