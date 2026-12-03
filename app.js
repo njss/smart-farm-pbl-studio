@@ -160,10 +160,11 @@
       el("input", { name, required: "", maxlength: "160", ...attrs }));
     const msg = el("p", { class: "regmsg", role: "status" });
     const form = el("form", { class: "regform", novalidate: "" },
-      inp("name", "Full name", { autocomplete: "name" }),
-      inp("email", "Email", { type: "email", autocomplete: "email", inputmode: "email" }),
-      inp("position", "Job position", { autocomplete: "organization-title", placeholder: "e.g. Lecturer, Student, Teacher" }),
-      inp("university", "University or institution", { autocomplete: "organization" }),
+      el("div", { class: "regrow" },
+        inp("name", "Full name", { autocomplete: "name" }),
+        inp("email", "Email", { type: "email", autocomplete: "email", inputmode: "email" }),
+        inp("position", "Job position", { autocomplete: "organization-title", placeholder: "e.g. Lecturer, Student, Teacher" }),
+        inp("university", "University or institution", { autocomplete: "organization" })),
       el("input", { name: "website", tabindex: "-1", autocomplete: "off", class: "hp", "aria-hidden": "true" }),
       el("label", { class: "consent" }, el("input", { type: "checkbox", name: "consent", required: "" }),
         el("span", {}, "I agree that the workshop organisers keep my name, email, job position and university to follow up on this workshop (sending materials, certificates and next steps). It is only seen by the organisers and not shared with others. You can ask to have it deleted at any time.")),

@@ -73,13 +73,14 @@ td.pct { background: linear-gradient(90deg, #c8e6c9 var(--p), transparent var(--
 table.grid textarea.fixed { background: #f7f6f1; border-color: transparent; font-weight: 600; resize: none; }
 /* participant registration (launch page) */
 .reg { margin-top: 16px; border-left: 5px solid var(--green); }
-.regform { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; }
+.regform { display: flex; flex-direction: column; gap: 10px; position: relative; }
+.regrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; }
 .regf { display: flex; flex-direction: column; gap: 3px; font-size: 14px; font-weight: 600; }
 .regf input { width: 100%; font-size: 16px; padding: 9px 10px; }
-.consent { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); }
+.consent { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); }
 .consent input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
-.regform button[type=submit] { grid-column: 1 / -1; justify-self: start; padding: 10px 22px; }
-.regmsg { grid-column: 1 / -1; margin: 0; font-size: 14px; color: #b71c1c; min-height: 1em; }
+.regform button[type=submit] { align-self: flex-start; padding: 10px 22px; }
+.regmsg { margin: 0; font-size: 14px; color: #b71c1c; min-height: 1em; }
 .regdone { margin: 0 0 8px; font-weight: 600; color: var(--green-d); }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
 @media print { .reg { display: none; } }
